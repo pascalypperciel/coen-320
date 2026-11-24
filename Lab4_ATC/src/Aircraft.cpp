@@ -101,7 +101,7 @@ int Aircraft::updatePosition() {
     //Coen320_Lab4 (Task0): Create channel to be reachable by radar that wants to poll the Airplane
     //To choose the polling channel concatenate your group name with the plane id
     //Note: It is critical to not interfere with other groups
-    std::string id_str = "plsnocrash"+id;  // Convert integer id to string
+    std::string id_str = "plsnocrash"+std::to_string(id);  // Convert integer id to string
     const char* ID = id_str.c_str();
     // Convert string to const char*
     name_attach_t* Plane_channel = name_attach(NULL, ID, 0); // For server

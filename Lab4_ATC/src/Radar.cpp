@@ -143,7 +143,7 @@ msg_plane_info Radar::getAircraftData(int id) {
 	//Coen320_Lab4 (Task0): You need to correct the channel name
 	//You may use your group name + plane id
 
-	std::string id_str = "plscrash";  // Convert integer id to string
+	std::string id_str = "plscrash"+std::to_string(id);;  // Convert integer id to string
 	const char* ID = id_str.c_str();         // Convert string to const char*
 	int plane_channel = name_open(ID, 0);
 
