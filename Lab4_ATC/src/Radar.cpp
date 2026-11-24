@@ -143,7 +143,7 @@ msg_plane_info Radar::getAircraftData(int id) {
 	//Coen320_Lab4 (Task0): You need to correct the channel name
 	//You may use your group name + plane id
 
-	std::string id_str = "plscrash"+std::to_string(id);;  // Convert integer id to string
+	std::string id_str = "plsnocrash"+std::to_string(id); // Convert integer id to string
 	const char* ID = id_str.c_str();         // Convert string to const char*
 	int plane_channel = name_open(ID, 0);
 
@@ -153,6 +153,7 @@ msg_plane_info Radar::getAircraftData(int id) {
 
 	// Prepare a message to request position data
 	Message requestMsg;
+	requestMsg.header = false; //ensures the thread doesn't go somewhere dumb?
 	requestMsg.type = MessageType::REQUEST_POSITION;
 	requestMsg.planeID = id;
 	requestMsg.data = NULL;
@@ -170,6 +171,8 @@ msg_plane_info Radar::getAircraftData(int id) {
 
 	// Close the communication channel with the aircraft
 	name_close(plane_channel);
+
+	std::cout << "Radar polled aircraft " << received_info.id << " at X=" << received_info.PositionX << '\n';
 
 	return received_info;
 }
