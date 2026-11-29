@@ -56,7 +56,6 @@ void Aircraft::changeHeading(double Vx, double Vy, double Vz){
 
 
 int Aircraft::updatePosition() {
-    sleep(2);
     ATCTimer timer(1, 0);
     int currentTime = 0;  // Variable to track current time
 
@@ -92,11 +91,6 @@ int Aircraft::updatePosition() {
     //For more information use ctrl+space
     //answer: MsgSend(Radar_id, &createEnterAirspaceMessage, sizeof(createEnterAirspaceMessage),0,0)
 
-    if (MsgSend(Radar_id, &enterAirspaceMessage, sizeof(enterAirspaceMessage),0,0) == -1) {
-            std::cout << "Failed to send enter message to Radar!\n";
-            return EXIT_FAILURE;
-	}
-
     //********SEND UPDATE POSITION TO RADAR**************
     //Coen320_Lab4 (Task0): Create channel to be reachable by radar that wants to poll the Airplane
     //To choose the polling channel concatenate your group name with the plane id
@@ -106,11 +100,15 @@ int Aircraft::updatePosition() {
     // Convert string to const char*
     name_attach_t* Plane_channel = name_attach(NULL, ID, 0); // For server
 
-
     if (Plane_channel == NULL) {
         std::cerr << "Could not attach plane ID: " << ID << " to channel\n";
         return EXIT_FAILURE;
     }
+
+    if (MsgSend(Radar_id, &enterAirspaceMessage, sizeof(enterAirspaceMessage),0,0) == -1) {
+            std::cout << "Failed to send enter message to Radar!\n";
+            return EXIT_FAILURE;
+	}
 
     // Start the position update loop
     while (true) {
