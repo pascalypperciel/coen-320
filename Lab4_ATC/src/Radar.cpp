@@ -123,6 +123,9 @@ void Radar::pollAirspace(){
 			try {
 			// Confirm that the plane is still in airspace
 				msg_plane_info plane_info = getAircraftData(planeID);
+				if (plane_info.id == -1) {
+					continue;
+				}
 				inactiveBuffer.emplace_back(plane_info);
 			} catch (const std::exception& e) {
 				// if error to process plane get next id and exception description
@@ -161,15 +164,18 @@ msg_plane_info Radar::getAircraftData(int id) {
 	// Structure to hold the received position data
 	Message receiveMessage;
 
-	std::cerr << "Radar: sending position request to " << ID << std::endl;
+	//std::cerr << "Radar: sending position request to " << ID << std::endl;
 
 	// Send the position request to the aircraft and receive the response
 	if (MsgSend(plane_channel, &requestMsg, sizeof(requestMsg), &receiveMessage, sizeof(receiveMessage)) == -1) {
 		name_close(plane_channel);
-		throw std::runtime_error("Radar: Error occurred while sending request message to aircraft");
+		msg_plane_info invalid_plane{}; //create bad plane just to return something
+		invalid_plane.id = -1;
+		return invalid_plane;
+		//throw std::runtime_error("Radar: Error occurred while sending request message to aircraft");
 	}
 
-	std::cerr << "Radar: received position reply from " << ID << std::endl;
+	//std::cerr << "Radar: received position reply from " << ID << std::endl;
 
 	msg_plane_info received_info = *static_cast<msg_plane_info*>(receiveMessage.data);
 
