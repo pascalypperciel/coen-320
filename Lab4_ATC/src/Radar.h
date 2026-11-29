@@ -9,6 +9,7 @@
 #include <thread>
 #include <string>
 #include <vector>
+#include <semaphore.h>
 #include <sys/mman.h>   // for shared memory
 #include <fcntl.h>      // for O_CREAT, O_RDWR
 #include <sys/stat.h>   // for mode constants
@@ -21,6 +22,8 @@
 
 // Shared memory size
 #define SHARED_MEMORY_SIZE sizeof(SharedMemory)  // Update this based on the size of your buffer
+#define SHM_NAME "/radar_shared_mem"
+#define SEM_NAME "/radar_shm_sem"
 
 class Radar {
 public:
@@ -37,6 +40,7 @@ public:
 
 private:
 
+
     uint64_t& tick_counter_ref;  // Store tick_counter as a reference
     std::unordered_set<int> planesInAirspace ;
 
@@ -52,6 +56,7 @@ private:
 
     std::mutex airspaceMutex;
     std::mutex bufferSwitchMutex;
+    sem_t *sharedMemorySemaphore;
 
 
     std::vector<msg_plane_info>& getActiveBuffer();
@@ -62,9 +67,9 @@ private:
     ATCTimer timer;
 
     // Shared memory pointer
-    SharedMemory* sharedMemPtr;  // Update pointer type to match the structure
+    SharedMemory* shared_mem;  // Update pointer type to match the structure
     bool wasAirspaceEmpty = true;  // Track if airspace was empty last time
-    int shm_fd = -1;
+    int shm_fd = -1; // shared memory file descriptor used in constructor, for mmap?
     std::atomic<bool> stopThreads;
 
     void shutdown();

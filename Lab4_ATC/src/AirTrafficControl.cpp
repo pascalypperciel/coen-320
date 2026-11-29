@@ -54,7 +54,9 @@ void AirTrafficControl::startPlanes() {
         // Dynamically allocate Aircraft instance and store the pointer in planes vector
         Aircraft* plane = new Aircraft(data.id, data.posX, data.posY, data.posZ,
                                        data.speedX, data.speedY, data.speedZ, data.arrivaTime);
+        std::cout << "Created aircraft" << std::endl;
         planes.push_back(plane);  // Store the pointer in the vector
+        std::cout << "pushed back planes list" << std::endl;
     }
 
     // Join all aircraft threads
