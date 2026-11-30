@@ -22,7 +22,7 @@
 
 // Shared memory size
 #define SHARED_MEMORY_SIZE sizeof(SharedMemory)  // Update this based on the size of your buffer
-#define SHM_NAME "/radar_shared_mem"
+#define SHM_NAME "/radar_shared_mem.txt"
 #define SEM_NAME "/radar_shm_sem"
 
 class Radar {

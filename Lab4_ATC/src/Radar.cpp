@@ -4,7 +4,54 @@
 
 
 Radar::Radar(uint64_t& tick_counter) : tick_counter_ref(tick_counter), activeBufferIndex(0), timer(1,0), stopThreads(false) {
-	clearSharedMemory(); //For future Use
+	shm_fd = shm_open(SHM_NAME, O_CREAT | O_RDWR, 0666);
+	if (shm_fd == -1) {
+		perror("shm_open");
+		exit(EXIT_FAILURE);
+	}
+	else {
+		std::cout << "Shared memory opened and stored into the fd" << std::endl;
+	}
+	// Set the size of shared memory
+	if (ftruncate(shm_fd, SHARED_MEMORY_SIZE) == -1) {
+		perror("ftruncate");
+		exit(EXIT_FAILURE);
+	}
+
+	// Map shared memory into process address space
+	shared_mem = (SharedMemory *)mmap(NULL, SHARED_MEMORY_SIZE, PROT_READ | PROT_WRITE,
+	MAP_SHARED, shm_fd, 0);
+	if (shared_mem == MAP_FAILED) {
+		perror("shared_mem returned MAP_FAILED");
+		exit(EXIT_FAILURE);
+	}
+	else {
+		std::cout << "Mapped area of memory to shared_mem" << std::endl;
+	}
+
+	// Open or create named semaphore
+	sem_unlink(SEM_NAME);
+	sharedMemorySemaphore = sem_open(SEM_NAME, O_CREAT, 0666, 1);
+	if (sharedMemorySemaphore == SEM_FAILED) {
+		perror("sem_open");
+		exit(EXIT_FAILURE);
+	}
+	else {
+		std::cout << "Successfully opened sharedMemorySemaphore!" << std::endl;
+	}
+
+	//Initialize shared data
+	sem_wait(sharedMemorySemaphore);
+	std::cout << "Sem_wait executed successfully" << std::endl;
+
+	std::memset(shared_mem->plane_data, 0, sizeof(shared_mem->plane_data));  // Clear plane data
+	std::cout << "memset first thing :)" << std::endl;
+	shared_mem->count = 0;  // No planes initially
+	shared_mem->is_empty.store(true);  // Set the is_empty flag to false to not block reader
+	std::cout << "initialized shared data struct" << std::endl;
+	sem_post(sharedMemorySemaphore);
+	std::cout << "Relinquished semaphore control" << std::endl;
+	// clearSharedMemory(); //For future Use
 	// Start threads for listening to airspace events
     Radar_channel = name_attach(NULL, "plscrash", 0);
     if (Radar_channel == nullptr) {
@@ -48,7 +95,6 @@ std::vector<msg_plane_info>& Radar::getActiveBuffer() {
 //To choose the channel with concatenating your group name with "Radar"
 //Note: It is critical to not interfere with other groups
 void Radar::ListenAirspaceArrivalAndDeparture() {
-	//sleep(1);
 	//Radar_channel = name_attach(NULL, "plscrash", 0);
 	if (Radar_channel == NULL) {
 		std::cerr << errno << std::endl;
@@ -66,6 +112,7 @@ void Radar::ListenAirspaceArrivalAndDeparture() {
         int rcvid = MsgReceive(Radar_channel->chid, &msg, sizeof(msg), nullptr); // Replace with actual channel ID
         if (rcvid == 0) {
         	std::cout << "rcvid returned 0 :)" << std::endl;
+        	continue;
         }
         else if (rcvid == -1) {
         	// Silently skip if MsgReceive fails, but no crash happens
@@ -97,13 +144,18 @@ void Radar::ListenUpdatePosition() {
     while (!stopThreads.load()) {
     	timer.waitTimer(); // Wait for the next timer interval before polling again
     	// Only poll airspace if there are planes
-        if (!planesInAirspace.empty()) {
+    	bool isEmpty;
+    	{
+    	    std::lock_guard<std::mutex> lock(airspaceMutex);
+    	    isEmpty = planesInAirspace.empty();
+    	}
+    	if (!isEmpty) {
             pollAirspace();  // Call pollAirspace() to gather position data
-            //writeToSharedMemory();  // Write active buffer to shared memory //For future Use
+            writeToSharedMemory();  // Write active buffer to shared memory //For future Use
             wasAirspaceEmpty = false;
         } else if (!wasAirspaceEmpty){
         	// Only write empty buffer once after transition to empty
-        	//writeToSharedMemory();  // Write to shared mem when all planes have left the airspace //For future Use
+        	writeToSharedMemory();  // Write to shared mem when all planes have left the airspace //For future Use
         	wasAirspaceEmpty = true;  // Set flag to indicate airspace is empty
         } else{
         	//std::cout << "Airspace is empty\n";
@@ -123,13 +175,14 @@ void Radar::pollAirspace(){
 	std::vector<msg_plane_info>& inactiveBuffer = planesInAirspaceData[inactiveBufferIndex];
 	inactiveBuffer.clear();
 
+	//std::lock_guard<std::mutex> lock(bufferSwitchMutex);
 
 	//make channel to aircraft
 	for (int planeID: planesToPoll){
 
-		airspaceMutex.lock();
+		//airspaceMutex.lock();
 		bool isPlaneInAirspace = planesInAirspace.find(planeID) != planesInAirspace.end();
-		airspaceMutex.unlock();
+		//airspaceMutex.unlock();
 		if (isPlaneInAirspace){
 			try {
 			// Confirm that the plane is still in airspace
@@ -147,7 +200,6 @@ void Radar::pollAirspace(){
 
 
 		{
-			std::lock_guard<std::mutex> lock(bufferSwitchMutex);
 		    activeBufferIndex = inactiveBufferIndex;
 		}
 	}
@@ -175,7 +227,7 @@ msg_plane_info Radar::getAircraftData(int id) {
 	// Structure to hold the received position data
 	Message receiveMessage;
 
-	//std::cerr << "Radar: sending position request to " << ID << std::endl;
+	std::cerr << "Radar: sending position request to " << ID << std::endl;
 
 	// Send the position request to the aircraft and receive the response
 	if (MsgSend(plane_channel, &requestMsg, sizeof(requestMsg), &receiveMessage, sizeof(receiveMessage)) == -1) {
@@ -186,7 +238,7 @@ msg_plane_info Radar::getAircraftData(int id) {
 		//throw std::runtime_error("Radar: Error occurred while sending request message to aircraft");
 	}
 
-	//std::cerr << "Radar: received position reply from " << ID << std::endl;
+	std::cerr << "Radar: received position reply from " << ID << std::endl;
 
 	msg_plane_info received_info = *static_cast<msg_plane_info*>(receiveMessage.data);
 
@@ -228,40 +280,37 @@ void Radar::writeToSharedMemory() {
 	// make a shared_memory struct
 	bufferSwitchMutex.lock();
 	// Get the active buffer based on the current active index
-    std::vector<msg_plane_info>& activeBuffer = getActiveBuffer();
+    std::vector<msg_plane_info>& bufferToRead = getActiveBuffer();
+    activeBufferIndex = (activeBufferIndex + 1) % 2;
     bufferSwitchMutex.unlock();
+
+    sem_wait(sharedMemorySemaphore);
 
     // Get the current timestamp
     shared_mem->timestamp = tick_counter_ref;
-
+    shared_mem->is_empty.store(false);
+    shared_mem->count = 0;
+    std::cout  << "data to copy: " << bufferToRead.data() << std::endl;
+    std::cout << "size of msg_plane_info struct: " << sizeof(msg_plane_info) << std::endl;
+    std::cout << "size of bufferToRead: " << bufferToRead.size() << std::endl;
+    std::cout << "size of shared_mem: " << sizeof(SharedMemory) << std::endl;
+//    std::memcpy(shared_mem, bufferToRead.data(), bufferToRead.size()*sizeof(msg_plane_info));
 	// Check if activeBuffer is empty and set the flag accordingly
-    sem_wait(sharedMemorySemaphore);
-    if (activeBuffer.empty()) {
-    	std::lock_guard<std::mutex> lock(bufferSwitchMutex);
-		std::vector<msg_plane_info>& inactiveBuffer = planesInAirspaceData[(activeBufferIndex + 1) % 2];
-		if (!inactiveBuffer.empty()){
-			shared_mem->is_empty.store(false);
-			shared_mem->count = inactiveBuffer.size();
-			std::memcpy(shared_mem->plane_data, inactiveBuffer.data(), inactiveBuffer.size() * sizeof(msg_plane_info));
-			inactiveBuffer.clear();
-		}
+    if (bufferToRead.empty()) {
 		shared_mem->is_empty.store(true);
 		shared_mem->count = 0;  // No planes
 	} else {
-			std::lock_guard<std::mutex> lock(bufferSwitchMutex);
             shared_mem->is_empty.store(false);
-            shared_mem->count = activeBuffer.size();
-            std::memcpy(shared_mem->plane_data, activeBuffer.data(), activeBuffer.size() * sizeof(msg_plane_info));
-            activeBuffer.clear();
+            shared_mem->count = bufferToRead.size();
+            std::cout << "writing to memory: " << shared_mem->plane_data << "and " << bufferToRead.data() << std::endl;
+            void *dest = std::memcpy(shared_mem->plane_data, bufferToRead.data(), bufferToRead.size() * sizeof(msg_plane_info));
+            std::cout << dest << std::endl;
+            bufferToRead.clear();
         }
     sem_post(sharedMemorySemaphore);
 
 	// clean up
 	std::cout << "Successfully wrote data to shared memory" << std::endl;
-	munmap(shared_mem, SHARED_MEMORY_SIZE);
-	close(shm_fd);
-	
-
 }
 
 void Radar::clearSharedMemory() {
@@ -272,58 +321,8 @@ void Radar::clearSharedMemory() {
 	// e.g.
 	// Starting up the shared memory in the constructor
 	// Create or open shared memory object
-	shm_fd = shm_open(SHM_NAME, O_CREAT | O_RDWR, 0666);
-	if (shm_fd == -1) {
-		perror("shm_open");
-		exit(EXIT_FAILURE);
-	}
-	else {
-		std::cout << "Shared memory opened and stored into the fd" << std::endl;
-	}
-	// Set the size of shared memory
-	if (ftruncate(shm_fd, SHARED_MEMORY_SIZE) == -1) {
-		perror("ftruncate returned -1 error");
-		exit(EXIT_FAILURE);
-	}
-	else {
-		std::cout << "set size of shm_fd to: " << shm_fd << std::endl;
-	}
 
-	std::cout << "size of shared memory is: " << SHARED_MEMORY_SIZE << std::endl;
 
-	// Map shared memory into process address space
-	shared_mem = (SharedMemory *)mmap(NULL, SHARED_MEMORY_SIZE, PROT_READ | PROT_WRITE,
-	MAP_SHARED, shm_fd, 0);
-	if (shared_mem == MAP_FAILED) {
-		perror("shared_mem returned MAP_FAILED");
-		exit(EXIT_FAILURE);
-	}
-	else {
-		std::cout << "Mapped area of memory to shared_mem" << std::endl;
-	}
-
-	// Open or create named semaphore
-	sem_unlink(SEM_NAME);
-	sharedMemorySemaphore = sem_open(SEM_NAME, O_CREAT, 0666, 1);
-	if (sharedMemorySemaphore == SEM_FAILED) {
-		perror("sem_open");
-		exit(EXIT_FAILURE);
-	}
-	else {
-		std::cout << "Successfully opened sharedMemorySemaphore!" << std::endl;
-	}
-
-	//Initialize shared data
-	sem_wait(sharedMemorySemaphore);
-	std::cout << "Sem_wait executed successfully" << std::endl;
-
-	std::memset(shared_mem->plane_data, 0, sizeof(shared_mem->plane_data));  // Clear plane data
-	std::cout << "memset first thing :)" << std::endl;
-	shared_mem->count = 0;  // No planes initially
-	shared_mem->is_empty.store(true);  // Set the is_empty flag to false to not block reader
-	std::cout << "initialized shared data struct" << std::endl;
-	sem_post(sharedMemorySemaphore);
-	std::cout << "Relinquished semaphore control" << std::endl;
 	// Finally unmap the shared memory and close the file descriptor
 	munmap(shared_mem, SHARED_MEMORY_SIZE);
 	close(shm_fd);
