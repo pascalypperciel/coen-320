@@ -78,7 +78,7 @@ int main() {
         for (std::size_t offset = 0; offset < message.dataSize; offset += sizeof(AircraftPair)) {
             int ids[2];
             std::memcpy(ids, message.data.data() + offset, sizeof(ids));
-            std::cout << "Collision between aircraft " << ids[0] << " and " << ids[1] << " ***" << std::endl;
+            std::cout << "Collision between aircraft " << ids[0] << " and " << ids[1] << std::endl;
         }
 
         //reply so that Lab5_Computer can resume sending messages
