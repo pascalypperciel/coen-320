@@ -155,6 +155,9 @@ int Aircraft::updatePosition() {
                         if (headingData->ID == id) {
                             changeHeading(headingData->VelocityX, headingData->VelocityY, headingData->VelocityZ);
                             std::cout << "Plane " << id << " changed heading to (" << speedX << ", " << speedY << ", " << speedZ << ")\n";
+                            MsgReply(rcvid, 0, nullptr, 0);
+                        } else {
+                            MsgError(rcvid, EINVAL);
                         }
                         break;
                     //case MessageType::REQUEST_CHANGE_POSITION:
