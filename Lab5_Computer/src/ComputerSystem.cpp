@@ -7,7 +7,7 @@
 #include <cstring> // For memcpy
 
 // COEN320 Task 3.1, set the display channel name (it should be the same as the Coen320_Lab (Task0) Display channel name)
-#define display_channel_name "display"
+#define display_channel_name "plsnocrash"
 
 
 ComputerSystem::ComputerSystem() : shm_fd(-1), shared_mem(nullptr), running(false) {}
@@ -27,6 +27,21 @@ bool ComputerSystem::initializeSharedMemory() {
         // COEN320 Task 3.3
 		// Map the shared memory object into the process's address space
         // The shared memory should be mapped to "shared_mem" (check for errors)
+
+        // Open existing shared memory object (taken from lab 3)
+        shm_fd = shm_open("/radar_shared_mem.txt", O_RDONLY, 0666);
+        if (shm_fd == -1) {
+            perror("shm_open (shared memory may not exist yet)");
+            exit(EXIT_FAILURE);
+        }
+
+        // Map shared memory into process address space (also mostly taken from lab 3)
+        shared_mem = (SharedMemory *)mmap(NULL, sizeof(SharedMemory), PROT_READ, MAP_SHARED, shm_fd, 0);
+        if (shared_mem == MAP_FAILED) {
+            perror("mmap");
+            exit(EXIT_FAILURE);
+        }
+
         std::cout << "Shared memory initialized successfully." << std::endl;
         return true;
 	}
