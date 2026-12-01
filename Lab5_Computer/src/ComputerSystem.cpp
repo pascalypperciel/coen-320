@@ -1,4 +1,5 @@
 #include "ComputerSystem.h"
+#include "OperatorConsole.h"
 #include "ATCTimer.h"
 #include <ctime>        // For std::time_t, std::localtime
 #include <iomanip>      // For std::put_time
@@ -58,6 +59,8 @@ void ComputerSystem::cleanupSharedMemory() {
 
 bool ComputerSystem::startMonitoring() {
     if (initializeSharedMemory()) {
+        OperatorConsole console; // start it's own thread in constructor
+
         running = true; // will be used in monitorAirspace
         std::cout << "Starting monitoring thread." << std::endl;
         monitorThread = std::thread(&ComputerSystem::monitorAirspace, this);
@@ -99,7 +102,7 @@ void ComputerSystem::monitorAirspace() {
             // Display the timestamp in a readable format
             timestamp = shared_mem->timestamp;
             //std::cout << "Last Update Timestamp: " << timestamp << "\n";
-            std::cout << "Number of planes in shared memory: " << shared_mem->count << "\n";
+            //std::cout << "Number of planes in shared memory: " << shared_mem->count << "\n";
 
             for (int i = 0; i < shared_mem->count; ++i) {
             	const msg_plane_info& plane = shared_mem->plane_data[i];
@@ -119,7 +122,7 @@ void ComputerSystem::monitorAirspace() {
 }
 
 void ComputerSystem::checkCollision(uint64_t currentTime, std::vector<msg_plane_info> planes) {
-    std::cout << "Checking for collisions at time: " << currentTime << std::endl;
+    //std::cout << "Checking for collisions at time: " << currentTime << std::endl;
     // COEN320 Task 3.4
     // detect collisions between planes in the airspace within the time constraint
     // You need to Iterate through each pair of planes and in case of collision,
@@ -143,7 +146,7 @@ void ComputerSystem::checkCollision(uint64_t currentTime, std::vector<msg_plane_
     for (int i = 0; i < planes.size(); ++i) {
         for (int j = i + 1; j < planes.size(); ++j) {
             if (checkAxes(planes[i], planes[j])) {
-                std::cout << "Collision predicted between plane " << planes[i].id << " and plane " << planes[j].id << std::endl;
+                //std::cout << "Collision predicted between plane " << planes[i].id << " and plane " << planes[j].id << std::endl;
                 // Store the collision pair plane ID 0 and 1
                 collisionPairs.emplace_back(planes[i].id, planes[j].id);
             }
@@ -151,7 +154,7 @@ void ComputerSystem::checkCollision(uint64_t currentTime, std::vector<msg_plane_
     }
 
     if (collisionPairs.empty()) {
-        std::cout << "No collisions predicted at this time." << std::endl;
+        //std::cout << "No collisions predicted at this time." << std::endl;
         return;
     }
 
