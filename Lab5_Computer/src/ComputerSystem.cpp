@@ -7,7 +7,7 @@
 #include <cstring> // For memcpy
 
 // COEN320 Task 3.1, set the display channel name (it should be the same as the Coen320_Lab (Task0) Display channel name)
-#define display_channel_name "plsnocrash"
+#define display_channel_name "displaycrash"
 
 
 ComputerSystem::ComputerSystem() : shm_fd(-1), shared_mem(nullptr), running(false) {}
