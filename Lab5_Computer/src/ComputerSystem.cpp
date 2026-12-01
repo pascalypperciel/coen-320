@@ -99,7 +99,7 @@ void ComputerSystem::monitorAirspace() {
             // Display the timestamp in a readable format
             timestamp = shared_mem->timestamp;
             //std::cout << "Last Update Timestamp: " << timestamp << "\n";
-            //std::cout << "Number of planes in shared memory: " << shared_mem->count << "\n";
+            std::cout << "Number of planes in shared memory: " << shared_mem->count << "\n";
 
             for (int i = 0; i < shared_mem->count; ++i) {
             	const msg_plane_info& plane = shared_mem->plane_data[i];
@@ -133,11 +133,28 @@ void ComputerSystem::checkCollision(uint64_t currentTime, std::vector<msg_plane_
     The data field of the message should contain the list of pairs of plane IDs that are predicted to collide
     Make sure to fill dataSize field of the message appropriately
     e.g. (here a std::pair<int,int> is used to represent a pair of colliding planes)
+
+    */
+
     // Prepare the message
     Message_inter_process msg_to_send;
     std::vector<std::pair<int, int>> collisionPairs;
-    // Store the collision pair plane ID 0 and 1
-    collisionPairs.emplace_back(<plane 0>, <plane 1>);
+
+    for (int i = 0; i < planes.size(); ++i) {
+        for (int j = i + 1; j < planes.size(); ++j) {
+            if (checkAxes(planes[i], planes[j])) {
+                std::cout << "Collision predicted between plane " << planes[i].id << " and plane " << planes[j].id << std::endl;
+                // Store the collision pair plane ID 0 and 1
+                collisionPairs.emplace_back(planes[i].id, planes[j].id);
+            }
+        }
+    }
+
+    if (collisionPairs.empty()) {
+        std::cout << "No collisions predicted at this time." << std::endl;
+        return;
+    }
+
     // Serialize collisionPairs
     size_t numPairs = collisionPairs.size();
     size_t dataSize = numPairs * sizeof(std::pair<int, int>);
@@ -147,9 +164,6 @@ void ComputerSystem::checkCollision(uint64_t currentTime, std::vector<msg_plane_
     msg_to_send.dataSize = dataSize;
     std::memcpy(msg_to_send.data.data(), collisionPairs.data(), dataSize);
     sendCollisionToDisplay(msg_to_send);
-
-    */
-    
 }
 
 bool ComputerSystem::checkAxes(msg_plane_info plane1, msg_plane_info plane2) {
@@ -160,8 +174,25 @@ bool ComputerSystem::checkAxes(msg_plane_info plane1, msg_plane_info plane2) {
     // A simple approach is to just check if their positions will be within the defined constraints (e.g., CONSTRAINT_X, CONSTRAINT_Y, CONSTRAINT_Z)
     // A more accurate approach would involve calculating their future positions based on their velocities
     // and checking if those future positions will be within the defined constraints within the time constraint
-   
-    return true; // Placeholder return value; replace with actual collision detection logic
+    for (int i = 0; i <= timeConstraintCollisionFreq; ++i) {
+        // plane 1
+        double futurePosX1 = plane1.PositionX + plane1.VelocityX * i;
+        double futurePosY1 = plane1.PositionY + plane1.VelocityY * i;
+        double futurePosZ1 = plane1.PositionZ + plane1.VelocityZ * i;
+
+        // plane 2
+        double futurePosX2 = plane2.PositionX + plane2.VelocityX * i;
+        double futurePosY2 = plane2.PositionY + plane2.VelocityY * i;
+        double futurePosZ2 = plane2.PositionZ + plane2.VelocityZ * i;
+
+        if (std::abs(futurePosX1 - futurePosX2) <= CONSTRAINT_X &&
+            std::abs(futurePosY1 - futurePosY2) <= CONSTRAINT_Y &&
+            std::abs(futurePosZ1 - futurePosZ2) <= CONSTRAINT_Z) {
+            return true; // Collision predicted
+        }
+    }
+
+    return false; // No collision predicted
 }
 
 
