@@ -148,12 +148,17 @@ int Aircraft::updatePosition() {
             	// Handle different message types using switch
                 // COEN320 Lab 4_5: You need to handle different message types here
                 // These commands come from Communication System
-                /*
+
                 switch (receivedMsg->type) {
                     case MessageType::REQUEST_CHANGE_OF_HEADING:
-                    case MessageType::REQUEST_CHANGE_POSITION:
-                    ....
-                */
+                        msg_change_heading* headingData = reinterpret_cast<msg_change_heading*>(receivedMsg->data.data());
+                        if (headingData->ID == id) {
+                            changeHeading(headingData->VelocityX, headingData->VelocityY, headingData->VelocityZ);
+                            std::cout << "Plane " << id << " changed heading to (" << speedX << ", " << speedY << ", " << speedZ << ")\n";
+                        }
+                        break;
+                    //case MessageType::REQUEST_CHANGE_POSITION:
+                }
             } else {  //periodic
             	// Message is of type Message
             	Message* receivedMsg = reinterpret_cast<Message*>(buffer);
