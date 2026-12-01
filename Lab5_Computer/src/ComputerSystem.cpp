@@ -59,8 +59,6 @@ void ComputerSystem::cleanupSharedMemory() {
 
 bool ComputerSystem::startMonitoring() {
     if (initializeSharedMemory()) {
-        OperatorConsole console; // start it's own thread in constructor
-
         running = true; // will be used in monitorAirspace
         std::cout << "Starting monitoring thread." << std::endl;
         monitorThread = std::thread(&ComputerSystem::monitorAirspace, this);
