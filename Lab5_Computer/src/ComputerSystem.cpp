@@ -6,6 +6,8 @@
 #include <cmath>
 #include <sys/dispatch.h>
 #include <cstring> // For memcpy
+#include <sys/neutrino.h>
+#include <cstdint>
 
 // COEN320 Task 3.1, set the display channel name (it should be the same as the Coen320_Lab (Task0) Display channel name)
 #define display_channel_name "displaycrash"
@@ -109,9 +111,12 @@ void ComputerSystem::monitorAirspace() {
             }
         }
 		//**************Call Collision Detector*********************
-		if (plane_data_vector.size()>1)
-            checkCollision(timestamp, plane_data_vector);
-		else
+		if (plane_data_vector.size()>1) {
+	        sendCrashesThread = std::thread(&ComputerSystem::checkCollision, this, timestamp, plane_data_vector);
+			sendPlanesThread = std::thread(&ComputerSystem::sendPlaneDataToDisplay, this, timestamp, plane_data_vector);
+			sendCrashesThread.join();
+			sendPlanesThread.join();
+		} else
             std::cout << "No collision possible with single plane\n";
         // Sleep for a short interval before the next poll
        timer.waitTimer();
@@ -163,6 +168,7 @@ void ComputerSystem::checkCollision(uint64_t currentTime, std::vector<msg_plane_
     msg_to_send.planeID = -1;
     msg_to_send.type = MessageType::COLLISION_DETECTED;
     msg_to_send.dataSize = dataSize;
+    std::cout << dataSize << " crash data size" << std::endl;
     std::memcpy(msg_to_send.data.data(), collisionPairs.data(), dataSize);
     sendCollisionToDisplay(msg_to_send);
 }
@@ -208,4 +214,33 @@ void ComputerSystem::sendCollisionToDisplay(const Message_inter_process& msg){
 	if (status == -1) {
 		perror("Computer system: Error occurred while sending message to display channel");
 	}
+}
+
+void ComputerSystem::sendPlaneDataToDisplay(uint64_t currentTime, std::vector<msg_plane_info> planes) {
+	if (planes.size() == 0)
+		return;
+
+	int display_channel = name_open(display_channel_name, 0);
+	if (display_channel == -1) {
+		throw std::runtime_error("Computer system: Error occurred while attaching to display");
+	}
+	int reply;
+
+	Message_inter_process msg_to_send;
+
+    uint32_t count = static_cast<uint32_t>(planes.size());
+    size_t payload_bytes = count * sizeof(planes);
+    size_t dataSize = sizeof(count) + payload_bytes;
+    std::cout << dataSize << std::endl;
+
+	msg_to_send.header = false;
+	msg_to_send.planeID = -1;
+	msg_to_send.type = MessageType::REQUEST_POSITION;
+	msg_to_send.dataSize = dataSize;
+	std::memcpy(msg_to_send.data.data(), planes.data(), dataSize);
+	std::cout << "sending data from planes to display system" << std::endl;
+	int status = MsgSend(display_channel, &msg_to_send, sizeof(msg_to_send), &reply, sizeof(reply));
+	if (status == -1) {
+		perror("Computer system: Error occurred while sending plane data to display channel");
+    }
 }

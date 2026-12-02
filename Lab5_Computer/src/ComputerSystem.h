@@ -42,6 +42,7 @@ private:
     void sendMessagesToComms(const Message& msg);
     void handleTimeConstraintChange(const Message& msg);
     void sendCollisionToDisplay(const Message_inter_process& msg);
+    void sendPlaneDataToDisplay(uint64_t currentTime, std::vector<msg_plane_info> planes);
 
     int timeConstraintCollisionFreq = 180;
 
@@ -51,6 +52,8 @@ private:
     SharedMemory* shared_mem;
     std::thread monitorThread;
     std::thread monitorOperatorInput;
+    std::thread sendCrashesThread;
+    std::thread sendPlanesThread;
     std::atomic<bool> running;
 
     bool listen = true;
