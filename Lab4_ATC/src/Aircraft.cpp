@@ -178,7 +178,7 @@ int Aircraft::updatePosition() {
             		msg_plane_info positionData = {id, posX, posY, posZ, speedX, speedY, speedZ};
             	    Message posUpdateMessage = createPositionUpdateMessage(id, positionData);
 
-            	    MsgReply(rcvid, 0, &posUpdateMessage, sizeof(posUpdateMessage)); // Send reply with position
+                    MsgReply(rcvid, 0, posUpdateMessage.data, sizeof(positionData)); // Copy the position data into Radar's reply buffer
             	}
             }
         }

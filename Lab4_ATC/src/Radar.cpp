@@ -225,12 +225,12 @@ msg_plane_info Radar::getAircraftData(int id) {
 	requestMsg.data = NULL;
 
 	// Structure to hold the received position data
-	Message receiveMessage;
+	msg_plane_info received_info{};
 
 	std::cerr << "Radar: sending position request to " << ID << std::endl;
 
 	// Send the position request to the aircraft and receive the response
-	if (MsgSend(plane_channel, &requestMsg, sizeof(requestMsg), &receiveMessage, sizeof(receiveMessage)) == -1) {
+	if (MsgSend(plane_channel, &requestMsg, sizeof(requestMsg), &received_info, sizeof(received_info)) == -1) {
 		name_close(plane_channel);
 		msg_plane_info invalid_plane{}; //create bad plane just to return something
 		invalid_plane.id = -1;
@@ -239,8 +239,6 @@ msg_plane_info Radar::getAircraftData(int id) {
 	}
 
 	std::cerr << "Radar: received position reply from " << ID << std::endl;
-
-	msg_plane_info received_info = *static_cast<msg_plane_info*>(receiveMessage.data);
 
 	// Close the communication channel with the aircraft
 	name_close(plane_channel);
