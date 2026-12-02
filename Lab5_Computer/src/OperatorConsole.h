@@ -8,11 +8,11 @@
 
 class OperatorConsole {
 public:
-	OperatorConsole();
+	explicit OperatorConsole(int channelId);
     ~OperatorConsole();
 
 private:
-    void HandleConsoleInputs();
+    void HandleConsoleInputs(int channelId);
     void logCommand(const std::string& command);
     std::thread Operator_Console;
     bool exit = false;

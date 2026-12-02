@@ -26,6 +26,7 @@ public:
 
     bool startMonitoring();
     void joinThread();
+    int getOperatorChannelId() const { return operatorChannelId; }
 
 private:
     void monitorAirspace();
@@ -51,6 +52,7 @@ private:
     SharedMemory* shared_mem;
     std::thread monitorThread;
     std::thread monitorOperatorInput;
+    int operatorChannelId = -1;
     std::atomic<bool> running;
 
     bool listen = true;
