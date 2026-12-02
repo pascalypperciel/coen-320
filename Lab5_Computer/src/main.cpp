@@ -15,7 +15,7 @@ int main() {
     // CommunicationsSystem comms;
     */
     if (computerSystem.startMonitoring()) {
-        OperatorConsole console; // start it's own thread in constructor
+        OperatorConsole console(computerSystem.getOperatorChannelId());
         computerSystem.joinThread();
     } else {
             std::cerr << "Failed to start monitoring." << std::endl;

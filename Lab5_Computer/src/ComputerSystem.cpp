@@ -1,10 +1,13 @@
 #include "ComputerSystem.h"
-#include "OperatorConsole.h"
 #include "ATCTimer.h"
+#include <cerrno>
+#include <cstdio>
 #include <ctime>        // For std::time_t, std::localtime
 #include <iomanip>      // For std::put_time
 #include <cmath>
+#include <string>
 #include <sys/dispatch.h>
+#include <sys/neutrino.h>
 #include <cstring> // For memcpy
 #include <sys/neutrino.h>
 #include <cstdint>
@@ -61,9 +64,15 @@ void ComputerSystem::cleanupSharedMemory() {
 
 bool ComputerSystem::startMonitoring() {
     if (initializeSharedMemory()) {
+        operatorChannelId = ChannelCreate(_NTO_CHF_PRIVATE);
+        if (operatorChannelId == -1) {
+            std::perror("Operator command channel");
+            return false;
+        }
         running = true; // will be used in monitorAirspace
         std::cout << "Starting monitoring thread." << std::endl;
         monitorThread = std::thread(&ComputerSystem::monitorAirspace, this);
+        monitorOperatorInput = std::thread(&ComputerSystem::processMessage, this);
         return true;
     } else {
         std::cerr << "Failed to initialize shared memory. Monitoring not started.\n";
@@ -74,6 +83,49 @@ bool ComputerSystem::startMonitoring() {
 void ComputerSystem::joinThread() {
     if (monitorThread.joinable()) {
         monitorThread.join();
+    }
+    if (monitorOperatorInput.joinable()) {
+        ChannelDestroy(operatorChannelId);
+        monitorOperatorInput.join();
+        operatorChannelId = -1;
+    }
+}
+
+void ComputerSystem::processMessage() {
+    while (true) {
+        Message_inter_process command{};
+        int rcvid = MsgReceive(operatorChannelId, &command, sizeof(command), nullptr);
+        if (rcvid == -1) {
+            if (errno == EINTR) {
+                continue;
+            }
+            return;
+        }
+        if (rcvid == 0) {
+            continue;
+        }
+
+        if (command.type != MessageType::REQUEST_CHANGE_OF_HEADING ||
+            command.dataSize != sizeof(msg_change_heading)) {
+            MsgError(rcvid, EINVAL);
+            continue;
+        }
+
+        std::string channelName = "plsnocrash" + std::to_string(command.planeID);
+        int planeChannel = name_open(channelName.c_str(), 0);
+        if (planeChannel == -1) {
+            MsgError(rcvid, errno);
+            continue;
+        }
+
+        int status = MsgSend(planeChannel, &command, sizeof(command), nullptr, 0);
+        int sendError = errno;
+        name_close(planeChannel);
+        if (status == -1) {
+            MsgError(rcvid, sendError);
+        } else {
+            MsgReply(rcvid, status, nullptr, 0);
+        }
     }
 }
 

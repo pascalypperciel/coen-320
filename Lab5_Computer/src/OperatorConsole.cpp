@@ -1,11 +1,14 @@
 #include "OperatorConsole.h"
 
+#include <cstdio>
 #include <sstream>
 #include <string>
 #include <cstring>
+#include <sys/netmgr.h>
+#include <sys/neutrino.h>
 
-OperatorConsole::OperatorConsole() {
-    Operator_Console = std::thread(&OperatorConsole::HandleConsoleInputs, this);
+OperatorConsole::OperatorConsole(int channelId) {
+    Operator_Console = std::thread(&OperatorConsole::HandleConsoleInputs, this, channelId);
 }
 
 OperatorConsole::~OperatorConsole() {
@@ -14,7 +17,12 @@ OperatorConsole::~OperatorConsole() {
     }
 }
 
-void OperatorConsole::HandleConsoleInputs() {
+void OperatorConsole::HandleConsoleInputs(int channelId) {
+    int computerChannel = ConnectAttach(ND_LOCAL_NODE, 0, channelId, _NTO_SIDE_CHANNEL, 0);
+    if (computerChannel == -1) {
+        std::perror("Connect to ComputerSystem");
+        return;
+    }
     std::cout << "Enter: velocity [id] [x] [y] [z], or quit.\n";
     std::string line;
 
@@ -26,7 +34,7 @@ void OperatorConsole::HandleConsoleInputs() {
             continue;
         }
         if (command == "quit") { // quit command
-            return;
+            break;
         }
 
         int id;
@@ -54,14 +62,9 @@ void OperatorConsole::HandleConsoleInputs() {
         commandMsg.dataSize = dataSize;
         std::memcpy(commandMsg.data.data(), &headingData, dataSize);
 
-        std::string channelName = "plsnocrash" + std::to_string(id);
-        const char* channelNameCStr = channelName.c_str();
-        int planeChannel = name_open(channelNameCStr, 0);
-        if (planeChannel == -1) {
-            std::cerr << "Failed to open channel for plane " << id << std::endl;
-            continue;
+        if (MsgSend(computerChannel, &commandMsg, sizeof(commandMsg), nullptr, 0) == -1) {
+            std::perror("Velocity command failed");
         }
-        MsgSend(planeChannel, &commandMsg, sizeof(commandMsg), 0, 0);
-        name_close(planeChannel);
     }
+    ConnectDetach(computerChannel);
 }
