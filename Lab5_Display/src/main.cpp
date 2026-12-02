@@ -60,12 +60,17 @@ static void showAircraftPositions(const std::atomic<bool>& running) {
                 std::cerr << "Display received an invalid aircraft count\n";
                 break;
             }
-            std::memcpy(planes, shared->plane_data, count * sizeof(msg_plane_info));
+            const auto bytes = static_cast<std::size_t>(count) * sizeof(msg_plane_info);
+            const bool changed = count != previousCount ||
+                                 std::memcmp(planes, shared->plane_data, bytes) != 0;
+            if (changed) {
+                std::memcpy(planes, shared->plane_data, bytes);
+            }
             sem_post(semaphore);
 
-            if (count == 0 && previousCount != 0) {
+            if (changed && count == 0) {
                 std::cout << "No aircraft in airspace\n";
-            } else if (count > 0) {
+            } else if (changed) {
                 std::ostringstream positions;
                 positions << "\nAircraft positions\n" << std::left
                           << std::setw(10) << "ID" << std::setw(12) << "X"

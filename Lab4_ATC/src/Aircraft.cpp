@@ -1,6 +1,7 @@
 #include <iostream>
 #include <iomanip>
 #include <memory>
+#include <cstring>
 #include <pthread.h>
 #include "Aircraft.h"
 #include "ATCTimer.h"
@@ -133,9 +134,16 @@ int Aircraft::updatePosition() {
             break;  // Exit the loop if out of bounds
         }
 
-        // Check for incoming position update requests from Radar
+        // Keep waiting on this time step if QNX sends a disconnect pulse.
         char buffer[sizeof(Message_inter_process)];  // Buffer to handle largest message size
-        int rcvid = MsgReceive(Plane_channel->chid, buffer, sizeof(buffer), NULL);
+        int rcvid;
+        while ((rcvid = MsgReceive(Plane_channel->chid, buffer, sizeof(buffer), NULL)) == 0) {
+            struct _pulse pulse;
+            std::memcpy(&pulse, buffer, sizeof(pulse));
+            if (pulse.code == _PULSE_CODE_DISCONNECT) {
+                ConnectDetach(pulse.scoid);
+            }
+        }
 
         if (rcvid != -1) {
 

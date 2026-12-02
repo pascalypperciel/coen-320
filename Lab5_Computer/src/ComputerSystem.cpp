@@ -6,6 +6,7 @@
 #include <iomanip>      // For std::put_time
 #include <cmath>
 #include <string>
+#include <semaphore.h>
 #include <sys/dispatch.h>
 #include <sys/neutrino.h>
 #include <cstring> // For memcpy
@@ -130,11 +131,18 @@ void ComputerSystem::processMessage() {
 }
 
 void ComputerSystem::monitorAirspace() {
+    sem_t* semaphore = sem_open("/radar_shm_sem", 0);
+    if (semaphore == SEM_FAILED) {
+        std::perror("ComputerSystem sem_open");
+        return;
+    }
 	//std::cout << "Initial is_empty value: " << shared_mem->is_empty.load() << std::endl;
 	ATCTimer timer(1,0);
 	// Vector to store plane data
 	std::vector<msg_plane_info> plane_data_vector;
-	uint64_t timestamp;
+	constexpr std::size_t capacity = sizeof(SharedMemory::plane_data) / sizeof(msg_plane_info);
+	plane_data_vector.reserve(capacity);
+	uint64_t timestamp = 0;
     // Keep monitoring indefinitely until `stopMonitoring` is called
 	while (shared_mem->is_empty.load()) {
 		std::cout << "Waiting for planes in airspace...\n";
@@ -143,11 +151,27 @@ void ComputerSystem::monitorAirspace() {
 
 	while (running) {
 		if (shared_mem->is_empty.load()) {
-			std::cout << "No planes in airspace. Stopping monitoring.\n";
+			//std::cout << "No planes in airspace. Stopping monitoring.\n";
 			running = false;
 	        break;
         } else {
-        	plane_data_vector.clear();
+            if (sem_trywait(semaphore) == -1) {
+                if (errno != EAGAIN && errno != EINTR) {
+                    std::perror("ComputerSystem sem_trywait");
+                    break;
+                }
+                timer.waitTimer();
+                continue;
+            }
+            const auto count = static_cast<std::size_t>(shared_mem->count);
+            const auto bytes = count * sizeof(msg_plane_info);
+            if (count == 0 || count > capacity ||
+                (timestamp == shared_mem->timestamp && count == plane_data_vector.size() &&
+                 std::memcmp(plane_data_vector.data(), shared_mem->plane_data, bytes) == 0)) {
+                sem_post(semaphore);
+                timer.waitTimer();
+                continue;
+            }
         	// Print separator and timestamp
             //std::cout << "\n================= Shared Memory Update =================\n";
 
@@ -156,21 +180,20 @@ void ComputerSystem::monitorAirspace() {
             //std::cout << "Last Update Timestamp: " << timestamp << "\n";
             //std::cout << "Number of planes in shared memory: " << shared_mem->count << "\n";
 
-            for (int i = 0; i < shared_mem->count; ++i) {
-            	const msg_plane_info& plane = shared_mem->plane_data[i];
-            	// Store the plane info in the vector
-            	plane_data_vector.push_back(plane);
-            }
+            plane_data_vector.resize(count);
+            std::memcpy(plane_data_vector.data(), shared_mem->plane_data, bytes);
+            sem_post(semaphore);
         }
 		//**************Call Collision Detector*********************
 		if (plane_data_vector.size()>1) {
 	        sendCrashesThread = std::thread(&ComputerSystem::checkCollision, this, timestamp, plane_data_vector);
 			sendCrashesThread.join();
 		} else
-            std::cout << "No collision possible with single plane\n";
+            //std::cout << "No collision possible with single plane\n";
         // Sleep for a short interval before the next poll
        timer.waitTimer();
     }
+    sem_close(semaphore);
 	std::cout << "Exiting monitoring loop." << std::endl;
 }
 
@@ -218,7 +241,7 @@ void ComputerSystem::checkCollision(uint64_t currentTime, std::vector<msg_plane_
     msg_to_send.planeID = -1;
     msg_to_send.type = MessageType::COLLISION_DETECTED;
     msg_to_send.dataSize = dataSize;
-    std::cout << dataSize << " crash data size" << std::endl;
+    //std::cout << dataSize << " crash data size" << std::endl;
     std::memcpy(msg_to_send.data.data(), collisionPairs.data(), dataSize);
     sendCollisionToDisplay(msg_to_send);
 }
