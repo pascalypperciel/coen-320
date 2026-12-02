@@ -1,5 +1,7 @@
 #include <cmath>
+#include <atomic>
 #include <cerrno>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -8,14 +10,84 @@
 #include <ctime>        // For std::time_t, std::localtime
 #include <iostream>
 #include <iomanip>      // For std::put_time
+#include <sstream>
+#include <thread>
 #include <type_traits>
 #include <utility>
+#include <fcntl.h>
+#include <semaphore.h>
 #include <sys/dispatch.h>
 #include <sys/iomsg.h>
+#include <sys/mman.h>
 #include <sys/neutrino.h>
+#include <unistd.h>
 
 #include "../../Lab5_Computer/src/Msg_structs.h"
 #define display_channel_name "displaycrash"
+
+static void showAircraftPositions(const std::atomic<bool>& running) {
+    int fd = shm_open("/radar_shared_mem.txt", O_RDONLY, 0);
+    if (fd == -1) {
+        std::perror("Display shm_open");
+        return;
+    }
+    void* mapping = mmap(nullptr, sizeof(SharedMemory), PROT_READ, MAP_SHARED, fd, 0);
+    if (mapping == MAP_FAILED) {
+        std::perror("Display mmap");
+        close(fd);
+        return;
+    }
+    close(fd);
+
+    sem_t* semaphore = sem_open("/radar_shm_sem", 0);
+    if (semaphore == SEM_FAILED) {
+        std::perror("Display sem_open");
+        munmap(mapping, sizeof(SharedMemory));
+        return;
+    }
+
+    const auto* shared = static_cast<const SharedMemory*>(mapping);
+    constexpr std::size_t capacity = sizeof(shared->plane_data) / sizeof(msg_plane_info);
+    msg_plane_info planes[capacity];
+    int previousCount = -1;
+
+    while (running.load()) {
+        // Copy one Radar update under its semaphore. Print after releasing it.
+        if (sem_trywait(semaphore) == 0) {
+            int count = shared->count;
+            if (count < 0 || static_cast<std::size_t>(count) > capacity) {
+                sem_post(semaphore);
+                std::cerr << "Display received an invalid aircraft count\n";
+                break;
+            }
+            std::memcpy(planes, shared->plane_data, count * sizeof(msg_plane_info));
+            sem_post(semaphore);
+
+            if (count == 0 && previousCount != 0) {
+                std::cout << "No aircraft in airspace\n";
+            } else if (count > 0) {
+                std::ostringstream positions;
+                positions << "\nAircraft positions\n" << std::left
+                          << std::setw(10) << "ID" << std::setw(12) << "X"
+                          << std::setw(12) << "Y" << "Z\n";
+                for (int i = 0; i < count; ++i) {
+                    const auto& plane = planes[i];
+                    positions << std::setw(10) << plane.id << std::setw(12) << plane.PositionX
+                              << std::setw(12) << plane.PositionY << plane.PositionZ << '\n';
+                }
+                std::cout << positions.str() << std::flush;
+            }
+            previousCount = count;
+        } else if (errno != EAGAIN && errno != EINTR) {
+            std::perror("Display sem_trywait");
+            break;
+        }
+        std::this_thread::sleep_for(std::chrono::seconds(1));
+    }
+
+    sem_close(semaphore);
+    munmap(mapping, sizeof(SharedMemory));
+}
 
 int main() {
     using AircraftPair = std::pair<int, int>;
@@ -34,6 +106,8 @@ int main() {
 
     //start listening for messages
     std::cout << "Display listening on " << channelName << std::endl;
+    std::atomic<bool> running{true};
+    std::thread positionThread([&running] { showAircraftPositions(running); });
     while (true) {
         Message_inter_process message {};
         struct _msg_info info {};
@@ -71,7 +145,7 @@ int main() {
         }
 
         if (static_cast<std::size_t>(info.srcmsglen) != received ||
-            (message.type != MessageType::COLLISION_DETECTED && message.type != MessageType::REQUEST_POSITION) ||
+            message.type != MessageType::COLLISION_DETECTED ||
             message.dataSize == 0 || message.dataSize > message.data.size() ||
             message.dataSize % sizeof(AircraftPair) != 0) { 
             MsgError(rcvid, EINVAL); // reply with error if any of the checks fail
@@ -89,6 +163,8 @@ int main() {
         MsgReply(rcvid, EOK, nullptr, 0);
     }
 
+    running.store(false);
+    positionThread.join();
     name_detach(channel, 0);
     return EXIT_FAILURE;
 }

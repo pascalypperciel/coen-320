@@ -165,9 +165,7 @@ void ComputerSystem::monitorAirspace() {
 		//**************Call Collision Detector*********************
 		if (plane_data_vector.size()>1) {
 	        sendCrashesThread = std::thread(&ComputerSystem::checkCollision, this, timestamp, plane_data_vector);
-			sendPlanesThread = std::thread(&ComputerSystem::sendPlaneDataToDisplay, this, timestamp, plane_data_vector);
 			sendCrashesThread.join();
-			sendPlanesThread.join();
 		} else
             std::cout << "No collision possible with single plane\n";
         // Sleep for a short interval before the next poll
