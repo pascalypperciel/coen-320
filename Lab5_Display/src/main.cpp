@@ -1,10 +1,13 @@
+#include <cmath>
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>        // For std::time_t, std::localtime
 #include <iostream>
+#include <iomanip>      // For std::put_time
 #include <type_traits>
 #include <utility>
 #include <sys/dispatch.h>
@@ -12,6 +15,7 @@
 #include <sys/neutrino.h>
 
 #include "../../Lab5_Computer/src/Msg_structs.h"
+#define display_channel_name "displaycrash"
 
 int main() {
     using AircraftPair = std::pair<int, int>;
@@ -67,7 +71,7 @@ int main() {
         }
 
         if (static_cast<std::size_t>(info.srcmsglen) != received ||
-            message.type != MessageType::COLLISION_DETECTED ||
+            (message.type != MessageType::COLLISION_DETECTED && message.type != MessageType::REQUEST_POSITION) ||
             message.dataSize == 0 || message.dataSize > message.data.size() ||
             message.dataSize % sizeof(AircraftPair) != 0) { 
             MsgError(rcvid, EINVAL); // reply with error if any of the checks fail
@@ -88,3 +92,4 @@ int main() {
     name_detach(channel, 0);
     return EXIT_FAILURE;
 }
+
