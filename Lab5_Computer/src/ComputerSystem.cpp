@@ -143,25 +143,20 @@ void ComputerSystem::monitorAirspace() {
 	constexpr std::size_t capacity = sizeof(SharedMemory::plane_data) / sizeof(msg_plane_info);
 	plane_data_vector.reserve(capacity);
 	uint64_t timestamp = 0;
-    // Keep monitoring indefinitely until `stopMonitoring` is called
-	while (shared_mem->is_empty.load()) {
-		std::cout << "Waiting for planes in airspace...\n";
-		timer.waitTimer();
-	}
-
+    // Keep monitoring until Radar marks the simulation finished.
 	while (running) {
-		if (shared_mem->is_empty.load()) {
-			//std::cout << "No planes in airspace. Stopping monitoring.\n";
-			running = false;
-	        break;
+        if (sem_trywait(semaphore) == -1) {
+            if (errno != EAGAIN && errno != EINTR) {
+                std::perror("ComputerSystem sem_trywait");
+                break;
+            }
+            timer.waitTimer();
+            continue;
         } else {
-            if (sem_trywait(semaphore) == -1) {
-                if (errno != EAGAIN && errno != EINTR) {
-                    std::perror("ComputerSystem sem_trywait");
-                    break;
-                }
-                timer.waitTimer();
-                continue;
+            if (shared_mem->finished) {
+                sem_post(semaphore);
+                //std::cout << "No planes in airspace. Stopping monitoring.\n";
+                break;
             }
             const auto count = static_cast<std::size_t>(shared_mem->count);
             const auto bytes = count * sizeof(msg_plane_info);
@@ -169,6 +164,9 @@ void ComputerSystem::monitorAirspace() {
                 (timestamp == shared_mem->timestamp && count == plane_data_vector.size() &&
                  std::memcmp(plane_data_vector.data(), shared_mem->plane_data, bytes) == 0)) {
                 sem_post(semaphore);
+                if (count == 0 && plane_data_vector.empty()) {
+                    std::cout << "Waiting for planes in airspace...\n";
+                }
                 timer.waitTimer();
                 continue;
             }
@@ -188,12 +186,13 @@ void ComputerSystem::monitorAirspace() {
 		if (plane_data_vector.size()>1) {
 	        sendCrashesThread = std::thread(&ComputerSystem::checkCollision, this, timestamp, plane_data_vector);
 			sendCrashesThread.join();
-		} else
-            //std::cout << "No collision possible with single plane\n";
+		}
+        //else { std::cout << "No collision possible with single plane\n"; }
         // Sleep for a short interval before the next poll
        timer.waitTimer();
     }
     sem_close(semaphore);
+	running = false;
 	std::cout << "Exiting monitoring loop." << std::endl;
 }
 
@@ -279,7 +278,10 @@ bool ComputerSystem::checkAxes(msg_plane_info plane1, msg_plane_info plane2) {
 void ComputerSystem::sendCollisionToDisplay(const Message_inter_process& msg){
 	int display_channel = name_open(display_channel_name, 0);
 	if (display_channel == -1) {
-		throw std::runtime_error("Computer system: Error occurred while attaching to display");
+		if (errno != ENOENT) {
+			perror("Computer system: Error occurred while attaching to display");
+		}
+		return;
 	}
 	int reply;
 
@@ -287,6 +289,7 @@ void ComputerSystem::sendCollisionToDisplay(const Message_inter_process& msg){
 	if (status == -1) {
 		perror("Computer system: Error occurred while sending message to display channel");
 	}
+	name_close(display_channel);
 }
 
 void ComputerSystem::sendPlaneDataToDisplay(uint64_t currentTime, std::vector<msg_plane_info> planes) {

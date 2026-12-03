@@ -25,7 +25,7 @@
 #include "../../Lab5_Computer/src/Msg_structs.h"
 #define display_channel_name "displaycrash"
 
-static void showAircraftPositions(const std::atomic<bool>& running) {
+static void showAircraftPositions(std::atomic<bool>& running) {
     int fd = shm_open("/radar_shared_mem.txt", O_RDONLY, 0);
     if (fd == -1) {
         std::perror("Display shm_open");
@@ -54,6 +54,11 @@ static void showAircraftPositions(const std::atomic<bool>& running) {
     while (running.load()) {
         // Copy one Radar update under its semaphore. Print after releasing it.
         if (sem_trywait(semaphore) == 0) {
+            if (shared->finished) {
+                sem_post(semaphore);
+                running.store(false);
+                break;
+            }
             int count = shared->count;
             if (count < 0 || static_cast<std::size_t>(count) > capacity) {
                 sem_post(semaphore);
@@ -113,16 +118,22 @@ int main() {
     std::cout << "Display listening on " << channelName << std::endl;
     std::atomic<bool> running{true};
     std::thread positionThread([&running] { showAircraftPositions(running); });
-    while (true) {
+    while (running.load()) {
         Message_inter_process message {};
         struct _msg_info info {};
 
         // receive message
+        // Wake periodically to check whether the position thread has stopped.
+        const uint64_t timeout = 1000000000;
+        if (TimerTimeout(CLOCK_MONOTONIC, _NTO_TIMEOUT_RECEIVE, nullptr, &timeout, nullptr) == -1) {
+            std::perror("Display TimerTimeout");
+            break;
+        }
         const int rcvid = MsgReceive(channel->chid, &message, sizeof(message), &info);
 
         //checks
         if (rcvid == -1) { //fail
-            if (errno == EINTR) {
+            if (errno == EINTR || errno == ETIMEDOUT) {
                 continue;
             }
             std::perror("Display MsgReceive");
@@ -168,9 +179,9 @@ int main() {
         MsgReply(rcvid, EOK, nullptr, 0);
     }
 
-    running.store(false);
+    const bool finished = !running.exchange(false);
     positionThread.join();
     name_detach(channel, 0);
-    return EXIT_FAILURE;
+    return finished ? EXIT_SUCCESS : EXIT_FAILURE;
 }
 

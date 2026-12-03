@@ -47,6 +47,7 @@ Radar::Radar(uint64_t& tick_counter) : tick_counter_ref(tick_counter), activeBuf
 	std::memset(shared_mem->plane_data, 0, sizeof(shared_mem->plane_data));  // Clear plane data
 	std::cout << "memset first thing :)" << std::endl;
 	shared_mem->count = 0;  // No planes initially
+	shared_mem->finished = false;
 	shared_mem->is_empty.store(true);  // Set the is_empty flag to false to not block reader
 	std::cout << "initialized shared data struct" << std::endl;
 	sem_post(sharedMemorySemaphore);
@@ -320,6 +321,19 @@ void Radar::clearSharedMemory() {
 	// Starting up the shared memory in the constructor
 	// Create or open shared memory object
 
+
+	int status;
+	do {
+		status = sem_wait(sharedMemorySemaphore);
+	} while (status == -1 && errno == EINTR);
+	if (status == 0) {
+		shared_mem->count = 0;
+		shared_mem->is_empty.store(true);
+		shared_mem->finished = true;
+		sem_post(sharedMemorySemaphore);
+	} else {
+		perror("Radar shutdown sem_wait");
+	}
 
 	// Finally unmap the shared memory and close the file descriptor
 	munmap(shared_mem, SHARED_MEMORY_SIZE);

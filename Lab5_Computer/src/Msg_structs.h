@@ -44,7 +44,7 @@ struct SharedMemory {
     msg_plane_info plane_data[100];
     int count;  // Keep track of the number of planes in the buffer
     std::atomic<bool> is_empty;  // New flag to indicate if there are no planes in the buffer
-    bool start;
+    bool finished;
     uint64_t timestamp;  // Timestamp of the last write
 };
 

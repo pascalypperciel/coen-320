@@ -2,6 +2,7 @@
 #define OPERATORCONSOLE_H_
 
 #include <iostream>
+#include <atomic>
 #include <sys/dispatch.h>
 #include <thread>
 #include "Msg_structs.h"
@@ -15,7 +16,7 @@ private:
     void HandleConsoleInputs(int channelId);
     void logCommand(const std::string& command);
     std::thread Operator_Console;
-    bool exit = false;
+    std::atomic<bool> stopRequested{false};
 };
 
 
